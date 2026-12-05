@@ -1,0 +1,47 @@
+name: update-etf-data
+
+on:
+  workflow_dispatch:
+  schedule:
+    # 北京时间 19:00（UTC 11:00）—— 交易所盘后份额披露完成后
+    - cron: "0 11 * * 1-5"
+    # 北京时间 22:00（UTC 14:00）兜底再跑一次，防止披露延迟
+    - cron: "0 14 * * 1-5"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: etf-update
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install deps
+        run: |
+          python -m pip install --quiet --upgrade pip
+          pip install --quiet akshare pandas openpyxl
+
+      - name: Fetch data
+        run: python fetch_etf.py
+
+      - name: Commit
+        run: |
+          git config user.name  "etf-bot"
+          git config user.email "etf-bot@users.noreply.github.com"
+          git add data.js etf_history.json
+          if git diff --staged --quiet; then
+            echo "no change"
+          else
+            git commit -m "chore: update etf shares $(date -u +%Y-%m-%d)"
+            git push
+          fi

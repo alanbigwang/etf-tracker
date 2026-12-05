@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>宽基 ETF 份额变动观测台</title>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:#0f1319;color:#e6e9ef;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+  .wrap{max-width:1280px;margin:0 auto;padding:24px 18px 60px}
+  h1{font-size:22px;margin:0 0 6px;font-weight:600;letter-spacing:.5px}
+  .sub{color:#7d8798;font-size:13px;margin-bottom:18px;line-height:1.7}
+  .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:18px}
+  .card{background:#171c25;border:1px solid #232a36;border-radius:10px;padding:14px 16px}
+  .card .k{color:#7d8798;font-size:12px;margin-bottom:8px}
+  .card .v{font-size:22px;font-weight:600;letter-spacing:.5px}
+  .up{color:#ff5c5c}.down{color:#2ecc71}.neu{color:#aab3c2}
+  .panel{background:#171c25;border:1px solid #232a36;border-radius:10px;padding:16px;margin-bottom:18px}
+  .panel h3{margin:0 0 12px;font-size:14px;font-weight:600;color:#c9d1dd}
+  .tblbox{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;font-size:13px;white-space:nowrap}
+  th,td{padding:10px 12px;text-align:right;border-bottom:1px solid #232a36}
+  th{color:#8b95a6;font-weight:500;font-size:12px;background:#131820;position:sticky;top:0}
+  td:first-child,th:first-child,td:nth-child(2),th:nth-child(2){text-align:left}
+  tbody tr:hover{background:#1c2230}
+  .code{color:#6ea8fe;font-variant-numeric:tabular-nums}
+  .dim{color:#6b7484}
+  .tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:4px;background:#232a36;color:#9aa4b5;margin-left:6px}
+  #chart{width:100%;height:440px}
+  .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+  .btn{background:#1e2735;border:1px solid #2c3748;color:#aab3c2;padding:6px 14px;border-radius:6px;font-size:13px;cursor:pointer;transition:.15s}
+  .btn:hover{border-color:#3d84f7;color:#e6e9ef}
+  .btn.on{background:#2b6cf6;border-color:#2b6cf6;color:#fff}
+  .foot{color:#5e6775;font-size:12px;line-height:1.9;border-top:1px solid #232a36;padding-top:14px}
+  @media(max-width:860px){.cards{grid-template-columns:repeat(2,1fr)}h1{font-size:18px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>宽基 ETF 份额变动观测台</h1>
+  <div class="sub">
+    数据更新：<span id="upd">--</span> ｜ 口径：交易所盘后披露的基金总份额，<b>份额变动 ≠ 国家队买卖</b>，本页仅作公开数据观测，不构成投资建议。
+  </div>
+
+  <div class="cards">
+    <div class="card"><div class="k">近 20 日合计估算净流入</div><div class="v" id="c1">--</div></div>
+    <div class="card"><div class="k">当日合计估算净流入</div><div class="v" id="c2">--</div></div>
+    <div class="card"><div class="k">近 20 日净申购标的</div><div class="v" id="c3">--</div></div>
+    <div class="card"><div class="k">监测标的 / 最新交易日</div><div class="v" id="c4">--</div></div>
+  </div>
+
+  <div class="panel">
+    <h3>份额变动明细（单位：亿份 / 亿元）</h3>
+    <div class="tblbox">
+      <table>
+        <thead>
+          <tr>
+            <th>代码</th><th>名称</th><th>日期</th>
+            <th>总份额</th><th>单日变动</th><th>单日估算资金</th>
+            <th>近5日累计</th><th>近5日估算资金</th>
+            <th>近20日累计</th><th>近20日估算资金</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h3>走势</h3>
+    <div class="toolbar">
+      <button class="btn on" data-m="share">总份额</button>
+      <button class="btn" data-m="day">单日净申购</button>
+      <button class="btn" data-m="c5">近5日累计</button>
+      <button class="btn" data-m="c20">近20日累计</button>
+    </div>
+    <div id="chart"></div>
+  </div>
+
+  <div class="foot">
+    数据来源：上交所官网 ETF 份额披露（盘后更新）、新浪财经行情。<br>
+    重要提示：ETF 份额增减只反映申赎总量，无法区分资金属性；本页所有“估算资金”= 份额变动 × 当日收盘价，为近似值，与真实成交金额存在偏差。<br>
+    本页由 GitHub Actions 于交易日盘后自动更新，仅供研究参考，不构成任何投资建议。
+  </div>
+</div>
+
+<script src="./data.js"></script>
+<script>
+const RAW = (window.ETF_DATA && window.ETF_DATA.data) || [];
+const UPDATED = (window.ETF_DATA && window.ETF_DATA.updated) || '--';
+document.getElementById('upd').textContent = UPDATED;
+
+// 按代码分组、按日期升序
+const byCode = {};
+RAW.forEach(r => { (byCode[r.code] = byCode[r.code] || []).push(r); });
+Object.values(byCode).forEach(a => a.sort((x, y) => x.date < y.date ? -1 : 1));
+
+const codes = Object.keys(byCode).sort();
+const fmt = n => (n >= 0 ? '+' : '') + n.toFixed(2);
+const cls = n => n > 0.0001 ? 'up' : (n < -0.0001 ? 'down' : 'neu');
+
+function calc(arr) {
+  // 计算单日变动 / 5日 / 20日 累计（份额与估算资金）
+  return arr.map((r, i) => {
+    const prev = arr[i - 1];
+    const dayShare = prev ? +(r.share - prev.share).toFixed(4) : 0;
+    const dayMoney = +(dayShare * r.close).toFixed(4);
+
+    let c5s = 0, c5m = 0, c20s = 0, c20m = 0;
+    for (let k = Math.max(0, i - 4); k <= i; k++) {
+      if (k === 0) continue;
+      const d = +(arr[k].share - arr[k - 1].share);
+      c5s += d; c5m += d * arr[k].close;
+    }
+    for (let k = Math.max(0, i - 19); k <= i; k++) {
+      if (k === 0) continue;
+      const d = +(arr[k].share - arr[k - 1].share);
+      c20s += d; c20m += d * arr[k].close;
+    }
+    return { ...r, dayShare, dayMoney, c5s, c5m, c20s, c20m };
+  });
+}
+
+const CALC = {};
+codes.forEach(c => CALC[c] = calc(byCode[c]));
+
+// ---------- 表格 ----------
+const tbody = document.getElementById('tbody');
+let sumDay = 0, sum20 = 0, upCnt = 0, latestAll = '';
+codes.forEach(c => {
+  const a = CALC[c], r = a[a.length - 1];
+  if (!r) return;
+  if (r.date > latestAll) latestAll = r.date;
+  sumDay += r.dayMoney;
+  sum20 += r.c20m;
+  if (r.c20s > 0) upCnt++;
+  const tr = document.createElement('tr');
+  tr.innerHTML = `
+    <td class="code">${c}</td>
+    <td>${r.name}</td>
+    <td class="dim">${r.date}</td>
+    <td>${r.share.toFixed(2)}</td>
+    <td class="${cls(r.dayShare)}">${fmt(r.dayShare)}</td>
+    <td class="${cls(r.dayMoney)}">${fmt(r.dayMoney)}</td>
+    <td class="${cls(r.c5s)}">${fmt(r.c5s)}</td>
+    <td class="${cls(r.c5m)}">${fmt(r.c5m)}</td>
+    <td class="${cls(r.c20s)}">${fmt(r.c20s)}</td>
+    <td class="${cls(r.c20m)}">${fmt(r.c20m)}</td>`;
+  tbody.appendChild(tr);
+});
+
+document.getElementById('c1').innerHTML = `<span class="${cls(sum20)}">${fmt(sum20)} 亿</span>`;
+document.getElementById('c2').innerHTML = `<span class="${cls(sumDay)}">${fmt(sumDay)} 亿</span>`;
+document.getElementById('c3').textContent = `${upCnt} / ${codes.length}`;
+document.getElementById('c4').innerHTML = `${codes.length} 只 <span class="tag">${latestAll || '--'}</span>`;
+
+// ---------- 图表 ----------
+const chart = echarts.init(document.getElementById('chart'), null, { renderer: 'canvas' });
+const NAME = {}; codes.forEach(c => NAME[c] = CALC[c][0].name);
+
+function build(m) {
+  return codes.map(c => {
+    const a = CALC[c];
+    let data;
+    if (m === 'share') data = a.map(r => [r.date, r.share]);
+    else if (m === 'day') data = a.map(r => [r.date, r.dayShare]);
+    else if (m === 'c5') data = a.map(r => [r.date, r.c5s]);
+    else data = a.map(r => [r.date, r.c20s]);
+    return { name: NAME[c], type: 'line', showSymbol: false, smooth: true, lineStyle: { width: 2 }, data };
+  });
+}
+
+function render(m) {
+  const axis = {
+    axisLine: { lineStyle: { color: '#2a3242' } },
+    axisLabel: { color: '#7d8798', fontSize: 11 },
+    splitLine: { lineStyle: { color: '#1e2530' } }
+  };
+  chart.setOption({
+    backgroundColor: 'transparent',
+    tooltip: { trigger: 'axis', backgroundColor: '#1c2230', borderColor: '#2c3748', textStyle: { color: '#e6e9ef', fontSize: 12 } },
+    legend: { top: 0, textStyle: { color: '#9aa4b5', fontSize: 12 }, itemWidth: 14, itemHeight: 8 },
+    grid: { left: 60, right: 24, top: 44, bottom: 40 },
+    xAxis: { type: 'category', boundaryGap: false, ...axis, axisLabel: { ...axis.axisLabel, formatter: v => v.slice(4, 6) + '/' + v.slice(6, 8) } },
+    yAxis: { type: 'value', ...axis, name: m === 'share' ? '亿份' : '亿份', nameTextStyle: { color: '#7d8798' } },
+    series: build(m)
+  }, true);
+}
+render('share');
+
+document.querySelectorAll('.btn').forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll('.btn').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+    render(b.dataset.m);
+  };
+});
+window.addEventListener('resize', () => chart.resize());
+</script>
+</body>
+</html>
